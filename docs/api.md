@@ -2,6 +2,8 @@
 
 Base URL: `http://localhost:8000` (or your ngrok URL for remote devices).
 
+**Access:** only `POST /upload`, `GET /health`, `GET /config-help` and `GET /client-update/{manifest,bundle}` answer requests from other machines. Every other endpoint answers only on the server itself (open it through `ssh -N -L 8000:localhost:8000 …`) and returns `403` otherwise, including through ngrok. See [access.py](../access.py).
+
 ---
 
 ## Core
@@ -75,6 +77,9 @@ Receive an image from a field device.
 
 **Side effects:**
 - Saves image to `uploads/<filename>`.
+- Copies it to `watched-images/<device_id>/<filename>` for the SSC pipeline, written as a hidden
+  `.part` file and renamed into place. Skipped (with a warning) when `device_id` is missing or not
+  a plain name (letters, digits, `.`, `_`, `-`; starting with a letter or digit).
 - Appends a row to `upload_log.txt`.
 - If a `thermal` part is present (native transport) **or** the uploaded WebP has an alpha channel
   (legacy fused frame): saves the thermal frame to

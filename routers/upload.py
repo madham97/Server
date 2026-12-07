@@ -1,6 +1,8 @@
 import io
 import json
 import logging
+import os
+import re
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,10 +12,43 @@ import numpy as np
 from fastapi import APIRouter, BackgroundTasks, UploadFile, File, Form, Header, HTTPException
 from PIL import Image as PILImage
 
-from config import THERMAL_DIR, UPLOAD_DIR, UPLOAD_LOG, UPLOAD_TOKEN
+from config import THERMAL_DIR, UPLOAD_DIR, UPLOAD_LOG, UPLOAD_TOKEN, WATCH_DIR
 from thermal_align import SENSOR_FRAME_SIZE, align_thermal, find_profile_for_timestamp
 
 router = APIRouter()
+
+# A device_id becomes a directory name, so it is held to a strict shape: it must start with a
+# letter or digit, which rules out "." and "..", and it can hold no path separator.
+_CAMERA_FOLDER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+def _copy_to_watch_folder(device_id: str, filename: str, data: bytes) -> None:
+    """Copy an upload into WATCH_DIR/<device_id>/ for the SSC pipeline (see WATCH_DIR in
+    config.py for why a per-device folder and why a copy).
+
+    The bytes go to a hidden .part file first and are renamed into place, so the pipeline's
+    watcher never sees a half-written JPEG under an image name. A rename inside one directory is
+    atomic, and the pipeline also handles files moved in.
+
+    Without a usable device_id the image is not copied: at the top of the watch folder it would
+    be credited to the pipeline's default camera, which is worse than not appearing. Every client
+    sends device_id (it defaults to the Pi's hostname), so this only catches hand-made requests.
+    A failed copy is logged rather than failing the upload: the image is already safe in
+    uploads/, and a 500 would make the device resend it over a ~1.8 KB/s link."""
+    camera = (device_id or "").strip()
+    if not _CAMERA_FOLDER.fullmatch(camera):
+        logging.warning(f"Not copying {filename} to the watch folder: no usable device_id "
+                        f"({device_id!r})")
+        return
+    folder = WATCH_DIR / camera
+    part = folder / f".{filename}.part"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        part.write_bytes(data)
+        os.replace(part, folder / filename)
+    except OSError:
+        logging.exception(f"Failed to copy {filename} to the watch folder {folder}")
+        part.unlink(missing_ok=True)
 
 
 def _align_new_capture(thermal_png: Path, stem: str, timestamp: str) -> None:
@@ -185,6 +220,7 @@ async def upload(
         thermal_file = store_thermal(Path(filename).stem, filename, frame)
 
     (UPLOAD_DIR / filename).write_bytes(data)
+    _copy_to_watch_folder(device_id, filename, data)
 
     meta_parts = [p for p in [
         device_id,

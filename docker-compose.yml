@@ -11,6 +11,9 @@ services:
     volumes:
       - ./models:/app/models
       - ./uploads:/app/uploads
+      # Watch folder of the SSC pipeline: a copy of every upload in watched-images/<device_id>/.
+      # The pipeline's own container mounts this same host folder. See WATCH_DIR in config.py.
+      - ./watched-images:/app/watched-images
       - ./thermal:/app/thermal
       - ./calibration:/app/calibration
       # Update bundles published to the field devices. Mounted so a new bundle can be dropped in

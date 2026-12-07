@@ -339,9 +339,11 @@ If the same filename is uploaded twice, the second file silently overwrites the 
 
 The server holds one live model (`models/best.pt`). There is no per-class or per-camera model routing. If the detection target diversifies, the model management layer will need to be extended.
 
-### No authentication
+### Browser routes are locked to the host, not behind a login
 
-All endpoints are unauthenticated. The server is intended to run behind ngrok or a private network. Do not expose it directly to the public internet without adding at least API key authentication to the upload and control endpoints.
+`POST /upload` needs the shared `UPLOAD_TOKEN`. The browser routes (annotation, thermal viewer, calibration, dataset export, training, promotion, the processing switch) have no login. Since 2026-11-23 port 8000 is reachable from any address, because the Sri Lanka devices' carriers are not known in advance, and the logs showed scanners probing it. So the browser routes now answer only requests from this host (loopback or the Docker bridge gateway, with no forwarding header), which is where the SSH tunnel arrives. Everything else gets 403.
+
+A source-address check was chosen over adding a login because the documented access path was already the SSH tunnel, and a password on plain HTTP across the internet would travel in clear text. The forwarding-header rule exists because the ngrok agent also runs on the host: its traffic arrives from the gateway like a tunnel would, and without the rule the ngrok URL would reopen every route. The check relies on Docker publishing the port with iptables DNAT, which keeps outside clients' real addresses; with `iptables: false`, or a public IPv6 address served by the userland proxy, outside traffic would look local and the check would have to change. `UI_ALLOWED_ADDRESSES` can add specific client addresses.
 
 ### Training on CPU is very slow
 

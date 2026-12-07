@@ -11,6 +11,20 @@ _BASE = Path(__file__).parent
 UPLOAD_TOKEN = os.environ.get("UPLOAD_TOKEN", "").strip()
 
 UPLOAD_DIR = _BASE / "uploads"
+
+# Watch folder of the SSC pipeline (ssciwr/sentinel-rat-pipeline). Every upload is also copied to
+# WATCH_DIR/<device_id>/, because that pipeline takes an image's camera from the name of its
+# top-level sub-folder; an image left at the top falls back to its default camera (hd-zoo-01),
+# which would credit every Sri Lanka capture to the zoo. It is a copy, not a move, so this
+# server's own detection and annotation keep working on uploads/. It is not a hard link either:
+# uploads/ and the watch folder are separate bind mounts, and link() fails across mounts (EXDEV)
+# even on one filesystem. The SSC pipeline expects images to stay in the folder until they are
+# analysed; moving analysed images off the server is their side's job.
+WATCH_DIR = _BASE / "watched-images"
+
+# Extra client addresses (comma-separated) allowed to use the browser routes besides loopback
+# and the Docker host. Empty by default: the intended access path is an SSH tunnel. See access.py.
+UI_ALLOWED_ADDRESSES = os.environ.get("UI_ALLOWED_ADDRESSES", "")
 PROCESSED_DIR = _BASE / "processed"
 ANNOTATED_DIR = _BASE / "annotated"
 FAILED_DIR = _BASE / "failed"
