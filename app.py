@@ -3,8 +3,10 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import PlainTextResponse
 
+from access import DENIED_MESSAGE, BrowserAccess
 from inference import process_image, IMAGE_EXTS
 from config import (
     UPLOAD_DIR,
@@ -17,6 +19,8 @@ from config import (
     MODEL_CONF,
     MODEL_IOU,
     UPLOAD_TOKEN,
+    UI_ALLOWED_ADDRESSES,
+    WATCH_DIR,
 )
 import state
 from routers import (upload, annotate, export, train, infer, config_help, thermal_view,
@@ -25,8 +29,11 @@ from routers import (upload, annotate, export, train, infer, config_help, therma
 UPLOAD_DIR.mkdir(exist_ok=True)
 PROCESSED_DIR.mkdir(exist_ok=True)
 ANNOTATED_DIR.mkdir(exist_ok=True)
+WATCH_DIR.mkdir(exist_ok=True)
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')
+
+_browser_access = BrowserAccess(UI_ALLOWED_ADDRESSES)
 
 
 @asynccontextmanager
@@ -41,12 +48,25 @@ async def lifespan(app: FastAPI):
             'it. Safe only while this server has no public route; set UPLOAD_TOKEN before '
             'forwarding a public port or exposing a tunnel URL.'
         )
+    logging.info(f'Browser routes answer only requests from {_browser_access.describe()} '
+                 '(see access.py); /upload, /health, /config-help and /client-update/* are public')
     asyncio.create_task(watch_uploads())
     logging.info('Background upload watcher started')
     yield
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+@app.middleware("http")
+async def restrict_browser_routes(request: Request, call_next):
+    """Everything but the device-facing routes is reachable only from this host, i.e. through
+    the SSH tunnel. Port 8000 is open to the internet for the field devices, and the browser
+    routes have no login. See access.py for how "this host" is decided."""
+    client_host = request.client.host if request.client else None
+    if _browser_access.allows(request.url.path, client_host, request.headers):
+        return await call_next(request)
+    return PlainTextResponse(DENIED_MESSAGE, status_code=403)
 app.include_router(upload.router)
 app.include_router(annotate.router)
 app.include_router(export.router)

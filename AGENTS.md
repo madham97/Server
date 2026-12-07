@@ -161,8 +161,14 @@ field list.
 - Auto-calibration (`POST /thermal/calibrate/auto`) currently fails its own inlier guard on this
   deployment's footage — the RGB-side blob detector can't reliably localize a small rodent. Use
   manual box calibration. Further threshold tuning is not the fix; a trained RGB detector is.
-- Everything except `/upload` is unauthenticated. The server is meant to sit behind a tunnel or a
-  private network.
+- Port 8000 is open to the internet (for the field devices), but only `/upload`, `/health`,
+  `/config-help` and `/client-update/{manifest,bundle}` answer outside requests. Every other
+  route has no login and answers only requests from this host, i.e. through the SSH tunnel; a
+  request with a forwarding header (ngrok) counts as outside. See [access.py](access.py). A new
+  route is private by default; make it public only by adding it to `PUBLIC_PATHS`.
+- Every upload is also copied to `watched-images/<device_id>/`, the watch folder of the SSC
+  pipeline (`ssciwr/sentinel-rat-pipeline`), which takes the camera from the sub-folder name.
+  It is a second copy on disk; see `WATCH_DIR` in [config.py](config.py).
 - Client update bundles are unsigned. The digest covers transit corruption, not a compromised
   server — anyone who can write `client_updates/` runs code on every device.
 

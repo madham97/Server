@@ -5,6 +5,7 @@
 !.env.example
 
 uploads/
+watched-images/
 processed/
 failed/
 thermal/
